@@ -14,6 +14,8 @@
     }
   },
   "bundle": {
+    "publisher": "EON contributors",
+    "copyright": "GPL-3.0-or-later. EON contributors",
     "active": false,
     "icon": ["icons/icon.ico", "icons/icon-256.png"]
   }

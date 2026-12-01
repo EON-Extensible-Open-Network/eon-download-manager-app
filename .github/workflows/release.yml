@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: write
+  # SignPath fetches the unsigned executables from this run (Windows signing).
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,6 +44,41 @@ jobs:
         run: |
           mkdir dist
           cp "target/release/eon-download-manager${{ matrix.suffix }}" "dist/eon-download-manager-${GITHUB_REF_NAME}-${{ matrix.platform }}${{ matrix.suffix }}"
+      # Windows signing (eon-docs docs/windows-warnings.md): SignPath Foundation's free
+      # programme for open source, every request approved by hand. Off until the variable
+      # SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN exist, so until then a
+      # release is unsigned, not broken. Only EON's own executables are signed.
+      - name: Hand the Windows executables over for signing
+        id: unsigned
+        if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.platform }}
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Sign them (SignPath Foundation, approved by hand)
+        if: steps.unsigned.outcome == 'success'
+        # v3.2, pinned by commit.
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ github.event.repository.name }}
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: "14400"
+          output-artifact-directory: dist
+      - name: Every executable must now carry a valid signature
+        if: steps.unsigned.outcome == 'success'
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem dist -Filter *.exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($s.Status) $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid') { $bad++ }
+          }
+          exit $bad
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
